@@ -4,9 +4,6 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -60,8 +57,21 @@ jobs:
                   applicationId "com.menucat.app"
                   minSdk 26
                   targetSdk 33
-                  versionCode 1
-                  versionName "1.0"
+                  versionCode 2
+                  versionName "1.1"
+              }
+              signingConfigs {
+                  menucat {
+                      storeFile file('menucat.keystore')
+                      storePassword 'menucat123'
+                      keyAlias 'menucat'
+                      keyPassword 'menucat123'
+                  }
+              }
+              buildTypes {
+                  debug {
+                      signingConfig signingConfigs.menucat
+                  }
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -84,6 +94,8 @@ jobs:
 
               <application
                   android:allowBackup="false"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher_round"
                   android:label="MenuCat">
 
                   <activity
@@ -103,6 +115,51 @@ jobs:
                       android:exported="false" />
               </application>
           </manifest>
+          EOF
+          mkdir -p app/src/main/res/values
+          cat > app/src/main/res/values/colors.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_bg">#FF7AC6</color>
+          </resources>
+          EOF
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_launcher_foreground.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path android:fillColor="#2A2A33" android:pathData="M30,52 L33,26 L48,38 Z" />
+              <path android:fillColor="#2A2A33" android:pathData="M78,52 L75,26 L60,38 Z" />
+              <path android:fillColor="#E59BAE" android:pathData="M35,44 L36,32 L43,38 Z" />
+              <path android:fillColor="#E59BAE" android:pathData="M73,44 L72,32 L65,38 Z" />
+              <path android:fillColor="#2A2A33" android:pathData="M30,58 a24,22 0 1,0 48,0 a24,22 0 1,0 -48,0 Z" />
+              <path android:fillColor="#9BC02A" android:pathData="M39,56 a6,7 0 1,0 12,0 a6,7 0 1,0 -12,0 Z" />
+              <path android:fillColor="#9BC02A" android:pathData="M57,56 a6,7 0 1,0 12,0 a6,7 0 1,0 -12,0 Z" />
+              <path android:fillColor="#0A0A0A" android:pathData="M43.4,56 a1.6,5.4 0 1,0 3.2,0 a1.6,5.4 0 1,0 -3.2,0 Z" />
+              <path android:fillColor="#0A0A0A" android:pathData="M61.4,56 a1.6,5.4 0 1,0 3.2,0 a1.6,5.4 0 1,0 -3.2,0 Z" />
+              <path android:fillColor="#FFFFFF" android:pathData="M42,52 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0 Z" />
+              <path android:fillColor="#FFFFFF" android:pathData="M60,52 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0 Z" />
+              <path android:fillColor="#E58A9C" android:pathData="M52,65 L56,65 L54,68 Z" />
+          </vector>
+          EOF
+          mkdir -p app/src/main/res/mipmap-anydpi-v26
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_bg" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+          mkdir -p app/src/main/res/mipmap-anydpi-v26
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_bg" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
           EOF
           mkdir -p app/src/main/java/com/menucat/app
           cat > app/src/main/java/com/menucat/app/MainActivity.kt <<'EOF'
@@ -157,12 +214,13 @@ jobs:
           // Рисунок кошки. Логическая сцена 200 x 160.
           object CatArt {
               // [основной цвет, светлый (живот, мордочка), тёмный (тень, полоски)]
+              // [основной, светлый (живот, мордочка), тёмный (тень), цвет глаз]
               val PALETTE = arrayOf(
-                  intArrayOf(0xFFF0A04B.toInt(), 0xFFFFE3BD.toInt(), 0xFFC9782A.toInt()),
-                  intArrayOf(0xFF9AA3AD.toInt(), 0xFFE6EAEE.toInt(), 0xFF6C7580.toInt()),
-                  intArrayOf(0xFF3A3A44.toInt(), 0xFF7A7A86.toInt(), 0xFF1F1F26.toInt()),
-                  intArrayOf(0xFFF7F4EF.toInt(), 0xFFFFFFFF.toInt(), 0xFFCFC8BD.toInt()),
-                  intArrayOf(0xFFE9CFA3.toInt(), 0xFFFFF3DC.toInt(), 0xFFB99865.toInt())
+                  intArrayOf(0xFFF0A04B.toInt(), 0xFFFFE3BD.toInt(), 0xFFC9782A.toInt(), 0xFFB8C03A.toInt()),
+                  intArrayOf(0xFF9AA3AD.toInt(), 0xFFE6EAEE.toInt(), 0xFF6C7580.toInt(), 0xFFE6A82E.toInt()),
+                  intArrayOf(0xFF3A3A44.toInt(), 0xFF7A7A86.toInt(), 0xFF1F1F26.toInt(), 0xFF9BC02A.toInt()),
+                  intArrayOf(0xFFF7F4EF.toInt(), 0xFFFFFFFF.toInt(), 0xFFCFC8BD.toInt(), 0xFF5AA8E6.toInt()),
+                  intArrayOf(0xFFE9CFA3.toInt(), 0xFFFFF3DC.toInt(), 0xFFB99865.toInt(), 0xFF4FB3A8.toInt())
               )
               const val BELLY_X = 100f
               const val BELLY_Y = 104f
@@ -191,8 +249,23 @@ jobs:
                   cv.drawOval(r, p)
               }
 
-              // Сначала тёмные эллипсы, потом светлые чуть меньше: получается объём.
+              private fun dark(c: Int): Int =
+                  Color.rgb((Color.red(c) * 0.45f).toInt(), (Color.green(c) * 0.45f).toInt(), (Color.blue(c) * 0.45f).toInt())
+
+              private fun light(c: Int): Int =
+                  Color.rgb(
+                      (Color.red(c) + (255 - Color.red(c)) * 0.55f).toInt(),
+                      (Color.green(c) + (255 - Color.green(c)) * 0.55f).toInt(),
+                                            (Color.blue(c) + (255 - Color.blue(c)) * 0.55f).toInt()
+                  )
+
+              // Контур, потом тёмные эллипсы, потом светлые чуть меньше: контур и объём как в аниме.
               private fun blob(cv: Canvas, col: IntArray, vararg e: FloatArray) {
+                  stroke(dark(col[2]), 3f)
+                  for (a in e) {
+                      r.set(a[0] - a[2], a[1] - a[3], a[0] + a[2], a[1] + a[3])
+                      cv.drawOval(r, p)
+                  }
                   for (a in e) ell(cv, a[0], a[1], a[2], a[3], col[2])
                   for (a in e) ell(cv, a[0] - a[2] * 0.04f, a[1] - a[3] * 0.12f, a[2] * 0.95f, a[3] * 0.88f, col[0])
               }
@@ -200,6 +273,11 @@ jobs:
               private fun leg(cv: Canvas, x: Float, top: Float, w: Float, h: Float, ang: Float, c: Int) {
                   cv.save()
                   cv.rotate(ang, x + w / 2, top)
+                  val o = dark(c)
+                  fill(o)
+                  r.set(x - 1.5f, top - 1.5f, x + w + 1.5f, top + h + 1.5f)
+                  cv.drawRoundRect(r, w / 2 + 1.5f, w / 2 + 1.5f, p)
+                  ell(cv, x + w / 2, top + h + 2f, w * 0.8f + 1.5f, 6.5f, o)
                   fill(c)
                   r.set(x, top, x + w, top + h)
                   cv.drawRoundRect(r, w / 2, w / 2, p)
@@ -216,7 +294,9 @@ jobs:
                   path.reset()
                   path.moveTo(x0, y0)
                   path.cubicTo(x1, y1, x2, y2, x3, y3)
-                  stroke(col[0], 10f)
+                  stroke(dark(col[2]), 13f)
+                  cv.drawPath(path, p)
+                  stroke(col[0], 9.5f)
                   cv.drawPath(path, p)
                   cv.restore()
               }
@@ -234,49 +314,68 @@ jobs:
                   cv.save()
                   cv.translate(cx, cy)
                   cv.scale(s, s)
+                  val ol = dark(col[2])
                   // уши
+                  path.reset()
+                  path.moveTo(-27f, -6f); path.lineTo(-25f, -44f); path.lineTo(-5f, -24f); path.close()
+                  path.moveTo(27f, -6f); path.lineTo(25f, -44f); path.lineTo(5f, -24f); path.close()
+                  stroke(ol, 3.4f)
+                  p.strokeJoin = Paint.Join.ROUND
+                  cv.drawPath(path, p)
                   fill(col[0])
-                  path.reset()
-                  path.moveTo(-27f, -6f); path.lineTo(-25f, -42f); path.lineTo(-6f, -24f); path.close()
-                  path.moveTo(27f, -6f); path.lineTo(25f, -42f); path.lineTo(6f, -24f); path.close()
                   cv.drawPath(path, p)
-                  fill(0xFFB87B88.toInt())
+                  fill(0xFFE59BAE.toInt())
                   path.reset()
-                  path.moveTo(-23f, -13f); path.lineTo(-22f, -33f); path.lineTo(-10f, -23f); path.close()
-                  path.moveTo(23f, -13f); path.lineTo(22f, -33f); path.lineTo(10f, -23f); path.close()
+                  path.moveTo(-22f, -13f); path.lineTo(-22f, -34f); path.lineTo(-10f, -23f); path.close()
+                  path.moveTo(22f, -13f); path.lineTo(22f, -34f); path.lineTo(10f, -23f); path.close()
                   cv.drawPath(path, p)
-                  // голова и мордочка
+                  // пучки шерсти на щеках
+                  path.reset()
+                  path.moveTo(-26f, 6f); path.lineTo(-34f, 11f); path.lineTo(-25f, 15f); path.close()
+                  path.moveTo(26f, 6f); path.lineTo(34f, 11f); path.lineTo(25f, 15f); path.close()
+                  stroke(ol, 2.4f)
+                  cv.drawPath(path, p)
+                  fill(col[0])
+                  cv.drawPath(path, p)
+                  // голова, мордочка, румянец
                   blob(cv, col, floatArrayOf(0f, 0f, 28f, 24f))
-                  ell(cv, 0f, 10f, 15f, 11f, col[1])
-                  // нос
-                  fill(0xFFD98A9A.toInt())
+                  ell(cv, 0f, 10f, 14f, 10f, col[1])
+                  ell(cv, -19f, 8f, 4.5f, 2.6f, 0x66FF7A9C.toInt())
+                  ell(cv, 19f, 8f, 4.5f, 2.6f, 0x66FF7A9C.toInt())
+                  // нос и рот
+                  fill(0xFFE58A9C.toInt())
                   path.reset()
-                  path.moveTo(-4f, 4f); path.lineTo(4f, 4f); path.lineTo(0f, 9f); path.close()
+                  path.moveTo(-3.2f, 4.5f); path.lineTo(3.2f, 4.5f); path.lineTo(0f, 8f); path.close()
                   cv.drawPath(path, p)
-                  // рот
-                  stroke(0xFF1A1A1A.toInt(), 1.2f)
+                  stroke(ol, 1.2f)
                   path.reset()
-                  path.moveTo(0f, 9f); path.lineTo(0f, 12f)
-                  path.moveTo(0f, 12f); path.quadTo(-5f, 17f, -10f, 14f)
-                  path.moveTo(0f, 12f); path.quadTo(5f, 17f, 10f, 14f)
+                  path.moveTo(0f, 8f); path.lineTo(0f, 10.5f)
+                  path.moveTo(0f, 10.5f); path.quadTo(-3.5f, 14f, -7f, 11.5f)
+                  path.moveTo(0f, 10.5f); path.quadTo(3.5f, 14f, 7f, 11.5f)
                   cv.drawPath(path, p)
                   // усы
-                  stroke(0xBFFFFFFF.toInt(), 0.9f)
-                  cv.drawLine(-13f, 8f, -38f, 4f, p); cv.drawLine(-13f, 11f, -39f, 14f, p)
-                  cv.drawLine(13f, 8f, 38f, 4f, p); cv.drawLine(13f, 11f, 39f, 14f, p)
+                  stroke(0xCCFFFFFF.toInt(), 0.9f)
+                  cv.drawLine(-14f, 8f, -38f, 4f, p); cv.drawLine(-14f, 11f, -39f, 14f, p)
+                  cv.drawLine(14f, 8f, 38f, 4f, p); cv.drawLine(14f, 11f, 39f, 14f, p)
                   // глаза
                   if (happy) {
-                      stroke(0xFF111111.toInt(), 2.6f)
+                      stroke(0xFF111111.toInt(), 2.8f)
                       path.reset()
-                      path.moveTo(-17f, -2f); path.quadTo(-11f, -9f, -5f, -2f)
-                      path.moveTo(5f, -2f); path.quadTo(11f, -9f, 17f, -2f)
+                      path.moveTo(-17f, -1f); path.quadTo(-11f, -9f, -5f, -1f)
+                      path.moveTo(5f, -1f); path.quadTo(11f, -9f, 17f, -1f)
                       cv.drawPath(path, p)
                   } else {
                       for (ex in floatArrayOf(-11f, 11f)) {
-                          ell(cv, ex, -3f, 5.8f, 5f, 0xFF111111.toInt())
-                          ell(cv, ex, -3f, 5f, 4.2f, 0xFF9BC02A.toInt())
-                          ell(cv, ex, -3f, 1.7f, 4.2f, 0xFF0A0A0A.toInt())
-                          ell(cv, ex - 1.6f, -5f, 1.3f, 1.3f, Color.WHITE)
+                          ell(cv, ex, -2f, 7.2f, 8.2f, 0xFF161616.toInt())
+                          ell(cv, ex, -2f, 6.4f, 7.4f, col[3])
+                          ell(cv, ex, 1.5f, 5.2f, 3.6f, light(col[3]))
+                          ell(cv, ex, -2f, 1.9f, 5.8f, 0xFF0A0A0A.toInt())
+                          ell(cv, ex - 2.2f, -6f, 2.2f, 2.5f, Color.WHITE)
+                          ell(cv, ex + 2.6f, 0.8f, 1.1f, 1.1f, 0xCCFFFFFF.toInt())
+                          stroke(0xFF111111.toInt(), 2.6f)
+                          path.reset()
+                          path.moveTo(ex - 7.6f, -6.2f); path.quadTo(ex, -12.5f, ex + 7.6f, -6.2f)
+                          cv.drawPath(path, p)
                       }
                   }
                   cv.restore()
@@ -309,7 +408,7 @@ jobs:
                   leg(cv, 127f, 108f, 12f, 40f, 0f, col[0])
                   ell(cv, 120f, 118f, 13f, 24f, (col[1] and 0xFFFFFF) or 0xD9000000.toInt())
                   fur(cv, col, 70f, 110f, 84f, 104f, 96f, 98f, 70f, 134f, 90f, 138f)
-                                    head(cv, 122f, 56f, 1f, col, false)
+                  head(cv, 122f, 56f, 1f, col, false)
               }
 
               private fun belly(cv: Canvas, col: IntArray, phase: Float) {
@@ -381,7 +480,7 @@ jobs:
               private var lastX = 0f
               private var lastY = 0f
               private val panelRect = RectF()
-              private val btnRect = RectF()
+                            private val btnRect = RectF()
 
               private fun swatchX(i: Int): Float = width / 2f + (i - 2) * 52f * d
 
@@ -560,7 +659,7 @@ jobs:
               private lateinit var catView: CatView
               private lateinit var lp: WindowManager.LayoutParams
               private var belly: BellyView? = null
-              private val col = IntArray(3)
+              private val col = IntArray(4)
               private var density = 1f
               private var catW = 300
               private var catH = 240
@@ -576,6 +675,9 @@ jobs:
               private var last = 0L
               private var touching = false
               private var pending = false
+              private var dragging = false
+              private var offX = 0f
+              private var offY = 0f
               private var downX = 0f
               private var downY = 0f
               private var ready = false
@@ -620,12 +722,12 @@ jobs:
 
               private fun setup() {
                   ready = true
-                                    wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                  wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
                   density = resources.displayMetrics.density
                   catW = (120 * density).toInt()
                   catH = (96 * density).toInt()
-                  val idx = getSharedPreferences("menucat", Context.MODE_PRIVATE).getInt("c", 2)
-                  System.arraycopy(CatArt.PALETTE[if (idx in CatArt.PALETTE.indices) idx else 2], 0, col, 0, 3)
+                                    val idx = getSharedPreferences("menucat", Context.MODE_PRIVATE).getInt("c", 2)
+                  System.arraycopy(CatArt.PALETTE[if (idx in CatArt.PALETTE.indices) idx else 2], 0, col, 0, 4)
 
                   catView = CatView(this, col)
                   lp = WindowManager.LayoutParams(
@@ -653,19 +755,31 @@ jobs:
                           MotionEvent.ACTION_DOWN -> {
                               downX = ev.rawX
                               downY = ev.rawY
+                              offX = ev.rawX - x
+                              offY = ev.rawY - y
                               pending = true
                               touching = true
+                              dragging = false
                               h.postDelayed(longPress, 550)
                           }
                           MotionEvent.ACTION_MOVE -> {
-                              if (pending && hypot(ev.rawX - downX, ev.rawY - downY) > 24 * density) {
+                              if (!dragging && pending && hypot(ev.rawX - downX, ev.rawY - downY) > 16 * density) {
+                                  dragging = true
                                   pending = false
                                   h.removeCallbacks(longPress)
+                              }
+                              if (dragging) {
+                                  x = (ev.rawX - offX).coerceIn(0f, maxOf(0f, screenW() - catW))
+                                  y = (ev.rawY - offY).coerceIn(0f, maxOf(0f, screenH() - catH))
                               }
                           }
                           MotionEvent.ACTION_UP -> {
                               touching = false
-                              if (pending) {
+                              if (dragging) {
+                                  dragging = false
+                                  idle = 1.5f
+                                  pick()
+                              } else if (pending) {
                                   pending = false
                                   h.removeCallbacks(longPress)
                                   toggleSit()
@@ -673,6 +787,7 @@ jobs:
                           }
                           MotionEvent.ACTION_CANCEL -> {
                               touching = false
+                              dragging = false
                               pending = false
                               h.removeCallbacks(longPress)
                           }
@@ -740,7 +855,7 @@ jobs:
                           }
                       }
                   }
-                  catView.walking = walking
+                  catView.walking = walking || (dragging && mode == 0)
                   catView.flip = dir < 0
                   val ix = x.toInt()
                   val iy = y.toInt()
@@ -816,7 +931,7 @@ jobs:
 
               private fun setColor(i: Int) {
                   getSharedPreferences("menucat", Context.MODE_PRIVATE).edit().putInt("c", i).apply()
-                  System.arraycopy(CatArt.PALETTE[i], 0, col, 0, 3)
+                  System.arraycopy(CatArt.PALETTE[i], 0, col, 0, 4)
                   catView.invalidate()
                   belly?.invalidate()
               }
@@ -870,7 +985,7 @@ jobs:
                       }
                       val at = AudioTrack.Builder()
                           .setAudioAttributes(
-                              AudioAttributes.Builder()
+                                                        AudioAttributes.Builder()
                                   .setUsage(AudioAttributes.USAGE_MEDIA)
                                   .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                                   .build()
@@ -916,6 +1031,7 @@ jobs:
               }
           }
           EOF
+          echo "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" | base64 -d > app/menucat.keystore
       - uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: "8.5"
@@ -925,9 +1041,4 @@ jobs:
         with:
           name: MenuCat-apk
           path: app/build/outputs/apk/debug/app-debug.apk
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: apk-${{ github.run_number }}
-          name: MenuCat ${{ github.run_number }}
-          files: app/build/outputs/apk/debug/app-debug.apk
           

@@ -57,8 +57,8 @@ jobs:
                   applicationId "com.menucat.app"
                   minSdk 26
                   targetSdk 33
-                  versionCode 2
-                  versionName "1.1"
+                  versionCode 3
+                  versionName "1.2"
               }
               signingConfigs {
                   menucat {
@@ -201,261 +201,444 @@ jobs:
           import android.graphics.Color
           import android.graphics.Paint
           import android.graphics.Path
+          import android.graphics.RadialGradient
           import android.graphics.RectF
+          import android.graphics.Shader
           import android.os.SystemClock
           import android.view.MotionEvent
           import android.view.View
           import kotlin.math.abs
           import kotlin.math.hypot
+          import kotlin.math.max
           import kotlin.math.min
           import kotlin.math.pow
           import kotlin.math.sin
 
-          // Рисунок кошки. Логическая сцена 200 x 160.
+          class Coat(
+              val name: String,
+              val c: Int,
+              val c2: Int,
+              val c3: Int,
+              val iris: Int,
+              val st: Boolean = false,
+              val tux: Boolean = false
+          )
+
+          // Аниме-кот. Логическая сцена 200 x 160, как в симуляции.
           object CatArt {
-              // [основной цвет, светлый (живот, мордочка), тёмный (тень, полоски)]
-              // [основной, светлый (живот, мордочка), тёмный (тень), цвет глаз]
-              val PALETTE = arrayOf(
-                  intArrayOf(0xFFF0A04B.toInt(), 0xFFFFE3BD.toInt(), 0xFFC9782A.toInt(), 0xFFB8C03A.toInt()),
-                  intArrayOf(0xFF9AA3AD.toInt(), 0xFFE6EAEE.toInt(), 0xFF6C7580.toInt(), 0xFFE6A82E.toInt()),
-                  intArrayOf(0xFF3A3A44.toInt(), 0xFF7A7A86.toInt(), 0xFF1F1F26.toInt(), 0xFF9BC02A.toInt()),
-                  intArrayOf(0xFFF7F4EF.toInt(), 0xFFFFFFFF.toInt(), 0xFFCFC8BD.toInt(), 0xFF5AA8E6.toInt()),
-                  intArrayOf(0xFFE9CFA3.toInt(), 0xFFFFF3DC.toInt(), 0xFFB99865.toInt(), 0xFF4FB3A8.toInt())
+              val COATS = arrayOf(
+                  Coat("рыжий", 0xFFF29A3F.toInt(), 0xFFFFE0B0.toInt(), 0xFFC26A1E.toInt(), 0xFF7DBE45.toInt(), st = true),
+                  Coat("серый", 0xFF98A2B0.toInt(), 0xFFE6EBF1.toInt(), 0xFF636D7B.toInt(), 0xFFEBB43A.toInt(), st = true),
+                  Coat("чёрный", 0xFF3A3A46.toInt(), 0xFF6E6E7C.toInt(), 0xFF1C1C24.toInt(), 0xFFB2DB3A.toInt()),
+                  Coat("белый", 0xFFF7F4EF.toInt(), 0xFFFFFFFF.toInt(), 0xFFCFC8C0.toInt(), 0xFF58A8EA.toInt()),
+                  Coat("кремовый", 0xFFEAD3A8.toInt(), 0xFFFFF3DA.toInt(), 0xFFB89A66.toInt(), 0xFF4FB8AC.toInt()),
+                  Coat("смокинг", 0xFF34343F.toInt(), 0xFFFFFFFF.toInt(), 0xFF1B1B22.toInt(), 0xFFE8C23A.toInt(), tux = true)
               )
+              var P: Coat = COATS[2]
+
               const val BELLY_X = 100f
-              const val BELLY_Y = 104f
-              const val BELLY_RX = 42f
-              const val BELLY_RY = 38f
+              const val BELLY_Y = 116f
+              const val BELLY_RX = 36f
+              const val BELLY_RY = 30f
 
               private val p = Paint(Paint.ANTI_ALIAS_FLAG)
               private val r = RectF()
               private val path = Path()
+              private lateinit var X: Canvas
+
+              private fun shade(c: Int, f: Float): Int {
+                  var rr = Color.red(c).toFloat()
+                  var gg = Color.green(c).toFloat()
+                  var bb = Color.blue(c).toFloat()
+                  if (f < 0f) {
+                      rr *= 1f + f; gg *= 1f + f; bb *= 1f + f
+                  } else {
+                      rr += (255f - rr) * f; gg += (255f - gg) * f; bb += (255f - bb) * f
+                  }
+                  return Color.rgb(rr.toInt(), gg.toInt(), bb.toInt())
+              }
+
+              private fun alpha(c: Int, a: Int): Int = (c and 0xFFFFFF) or (a shl 24)
+              private fun ol(): Int = shade(P.c3, -0.55f)
+              private fun deg(a: Float): Float = Math.toDegrees(a.toDouble()).toFloat()
 
               private fun fill(c: Int) {
+                  p.shader = null
                   p.style = Paint.Style.FILL
                   p.color = c
               }
 
               private fun stroke(c: Int, w: Float) {
+                  p.shader = null
                   p.style = Paint.Style.STROKE
                   p.color = c
                   p.strokeWidth = w
                   p.strokeCap = Paint.Cap.ROUND
-              }
-
-              private fun ell(cv: Canvas, cx: Float, cy: Float, rx: Float, ry: Float, c: Int) {
-                  fill(c)
-                  r.set(cx - rx, cy - ry, cx + rx, cy + ry)
-                  cv.drawOval(r, p)
-              }
-
-              private fun dark(c: Int): Int =
-                  Color.rgb((Color.red(c) * 0.45f).toInt(), (Color.green(c) * 0.45f).toInt(), (Color.blue(c) * 0.45f).toInt())
-
-              private fun light(c: Int): Int =
-                  Color.rgb(
-                      (Color.red(c) + (255 - Color.red(c)) * 0.55f).toInt(),
-                      (Color.green(c) + (255 - Color.green(c)) * 0.55f).toInt(),
-                                            (Color.blue(c) + (255 - Color.blue(c)) * 0.55f).toInt()
-                  )
-
-              // Контур, потом тёмные эллипсы, потом светлые чуть меньше: контур и объём как в аниме.
-              private fun blob(cv: Canvas, col: IntArray, vararg e: FloatArray) {
-                  stroke(dark(col[2]), 3f)
-                  for (a in e) {
-                      r.set(a[0] - a[2], a[1] - a[3], a[0] + a[2], a[1] + a[3])
-                      cv.drawOval(r, p)
-                  }
-                  for (a in e) ell(cv, a[0], a[1], a[2], a[3], col[2])
-                  for (a in e) ell(cv, a[0] - a[2] * 0.04f, a[1] - a[3] * 0.12f, a[2] * 0.95f, a[3] * 0.88f, col[0])
-              }
-
-              private fun leg(cv: Canvas, x: Float, top: Float, w: Float, h: Float, ang: Float, c: Int) {
-                  cv.save()
-                  cv.rotate(ang, x + w / 2, top)
-                  val o = dark(c)
-                  fill(o)
-                  r.set(x - 1.5f, top - 1.5f, x + w + 1.5f, top + h + 1.5f)
-                  cv.drawRoundRect(r, w / 2 + 1.5f, w / 2 + 1.5f, p)
-                  ell(cv, x + w / 2, top + h + 2f, w * 0.8f + 1.5f, 6.5f, o)
-                  fill(c)
-                  r.set(x, top, x + w, top + h)
-                  cv.drawRoundRect(r, w / 2, w / 2, p)
-                  ell(cv, x + w / 2, top + h + 2f, w * 0.8f, 5f, c)
-                  cv.restore()
-              }
-
-              private fun tail(
-                  cv: Canvas, col: IntArray,
-                  x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float, wag: Float
-              ) {
-                  cv.save()
-                  cv.rotate(wag, x0, y0)
-                  path.reset()
-                  path.moveTo(x0, y0)
-                  path.cubicTo(x1, y1, x2, y2, x3, y3)
-                  stroke(dark(col[2]), 13f)
-                  cv.drawPath(path, p)
-                  stroke(col[0], 9.5f)
-                  cv.drawPath(path, p)
-                  cv.restore()
-              }
-
-              private fun fur(cv: Canvas, col: IntArray, vararg pts: Float) {
-                  stroke((col[2] and 0xFFFFFF) or 0x73000000, 1.6f)
-                  var i = 0
-                  while (i + 1 < pts.size) {
-                      cv.drawLine(pts[i], pts[i + 1], pts[i] + 4f, pts[i + 1] - 6f, p)
-                      i += 2
-                  }
-              }
-
-              private fun head(cv: Canvas, cx: Float, cy: Float, s: Float, col: IntArray, happy: Boolean) {
-                  cv.save()
-                  cv.translate(cx, cy)
-                  cv.scale(s, s)
-                  val ol = dark(col[2])
-                  // уши
-                  path.reset()
-                  path.moveTo(-27f, -6f); path.lineTo(-25f, -44f); path.lineTo(-5f, -24f); path.close()
-                  path.moveTo(27f, -6f); path.lineTo(25f, -44f); path.lineTo(5f, -24f); path.close()
-                  stroke(ol, 3.4f)
                   p.strokeJoin = Paint.Join.ROUND
-                  cv.drawPath(path, p)
-                  fill(col[0])
-                  cv.drawPath(path, p)
-                  fill(0xFFE59BAE.toInt())
+              }
+
+              private fun ell(cx: Float, cy: Float, rx: Float, ry: Float, rot: Float = 0f) {
+                  X.save()
+                  if (rot != 0f) X.rotate(deg(rot), cx, cy)
+                  r.set(cx - rx, cy - ry, cx + rx, cy + ry)
+                  X.drawOval(r, p)
+                  X.restore()
+              }
+
+              private fun fillEll(cx: Float, cy: Float, rx: Float, ry: Float, c: Int, rot: Float = 0f) {
+                  fill(c)
+                  ell(cx, cy, rx, ry, rot)
+              }
+
+              private fun rrect(x: Float, y: Float, w: Float, h: Float, rad: Float) {
+                  r.set(x, y, x + w, y + h)
+                  X.drawRoundRect(r, rad, rad, p)
+              }
+
+              private fun fillPath(f: Int, line: Int, lw: Float) {
+                  fill(f)
+                  X.drawPath(path, p)
+                  stroke(line, lw)
+                  X.drawPath(path, p)
+              }
+
+              private fun radial(cx: Float, cy: Float, rad: Float, c0: Int, c1: Int, c2: Int): RadialGradient =
+                  RadialGradient(cx, cy, rad, intArrayOf(c0, c1, c2), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+
+              // Контур, потом заливка общим градиентом: швов между эллипсами не видно.
+              private fun blob(list: Array<FloatArray>, base: Int) {
+                  var x0 = 1e9f
+                  var x1 = -1e9f
+                  var y0 = 1e9f
+                  var y1 = -1e9f
+                  for (e in list) {
+                      x0 = min(x0, e[0] - e[2]); x1 = max(x1, e[0] + e[2])
+                      y0 = min(y0, e[1] - e[3]); y1 = max(y1, e[1] + e[3])
+                  }
+                  val w = x1 - x0
+                  val h = y1 - y0
+                  val cx = (x0 + x1) / 2f
+                  stroke(ol(), 3.4f)
+                  for (e in list) ell(e[0], e[1], e[2], e[3], if (e.size > 4) e[4] else 0f)
+                  fill(base)
+                  p.shader = radial(cx - w * 0.05f, y0 + h * 0.4f, max(w, h) * 0.62f, shade(base, 0.32f), base, shade(base, -0.3f))
+                  for (e in list) ell(e[0], e[1], e[2], e[3], if (e.size > 4) e[4] else 0f)
+                  p.shader = null
+              }
+
+              private fun shadow(cx: Float, cy: Float, rx: Float) {
+                  fill(0x33000000)
+                  ell(cx, cy, rx, 6f)
+              }
+
+              private fun tail(pts: FloatArray, wag: Float) {
+                  X.save()
+                  X.rotate(deg(wag), pts[0], pts[1])
                   path.reset()
-                  path.moveTo(-22f, -13f); path.lineTo(-22f, -34f); path.lineTo(-10f, -23f); path.close()
-                  path.moveTo(22f, -13f); path.lineTo(22f, -34f); path.lineTo(10f, -23f); path.close()
-                  cv.drawPath(path, p)
-                  // пучки шерсти на щеках
-                  path.reset()
-                  path.moveTo(-26f, 6f); path.lineTo(-34f, 11f); path.lineTo(-25f, 15f); path.close()
-                  path.moveTo(26f, 6f); path.lineTo(34f, 11f); path.lineTo(25f, 15f); path.close()
-                  stroke(ol, 2.4f)
-                  cv.drawPath(path, p)
-                  fill(col[0])
-                  cv.drawPath(path, p)
-                  // голова, мордочка, румянец
-                  blob(cv, col, floatArrayOf(0f, 0f, 28f, 24f))
-                  ell(cv, 0f, 10f, 14f, 10f, col[1])
-                  ell(cv, -19f, 8f, 4.5f, 2.6f, 0x66FF7A9C.toInt())
-                  ell(cv, 19f, 8f, 4.5f, 2.6f, 0x66FF7A9C.toInt())
-                  // нос и рот
-                  fill(0xFFE58A9C.toInt())
-                  path.reset()
-                  path.moveTo(-3.2f, 4.5f); path.lineTo(3.2f, 4.5f); path.lineTo(0f, 8f); path.close()
-                  cv.drawPath(path, p)
-                  stroke(ol, 1.2f)
-                  path.reset()
-                  path.moveTo(0f, 8f); path.lineTo(0f, 10.5f)
-                  path.moveTo(0f, 10.5f); path.quadTo(-3.5f, 14f, -7f, 11.5f)
-                  path.moveTo(0f, 10.5f); path.quadTo(3.5f, 14f, 7f, 11.5f)
-                  cv.drawPath(path, p)
-                  // усы
-                  stroke(0xCCFFFFFF.toInt(), 0.9f)
-                  cv.drawLine(-14f, 8f, -38f, 4f, p); cv.drawLine(-14f, 11f, -39f, 14f, p)
-                  cv.drawLine(14f, 8f, 38f, 4f, p); cv.drawLine(14f, 11f, 39f, 14f, p)
-                  // глаза
-                  if (happy) {
-                      stroke(0xFF111111.toInt(), 2.8f)
+                  path.moveTo(pts[0], pts[1])
+                  path.cubicTo(pts[2], pts[3], pts[4], pts[5], pts[6], pts[7])
+                  stroke(ol(), 16f)
+                  X.drawPath(path, p)
+                  stroke(P.c, 11.5f)
+                  X.drawPath(path, p)
+                  if (P.tux) {
                       path.reset()
-                      path.moveTo(-17f, -1f); path.quadTo(-11f, -9f, -5f, -1f)
-                      path.moveTo(5f, -1f); path.quadTo(11f, -9f, 17f, -1f)
-                      cv.drawPath(path, p)
+                      path.moveTo(pts[4] * 0.5f + pts[6] * 0.5f, pts[5] * 0.5f + pts[7] * 0.5f)
+                      path.lineTo(pts[6], pts[7])
+                      stroke(Color.WHITE, 11.5f)
+                      X.drawPath(path, p)
+                  }
+                  X.restore()
+              }
+
+              private fun leg(x: Float, top: Float, w: Float, h: Float, ang: Float, far: Boolean) {
+                  val base = if (far) shade(P.c, -0.2f) else P.c
+                  val sock = if (P.tux) Color.WHITE else if (far) shade(P.c, -0.12f) else P.c
+                  X.save()
+                  X.rotate(deg(ang), x + w / 2f, top)
+                  stroke(ol(), 3.2f)
+                  rrect(x, top, w, h, w / 2f)
+                  ell(x + w / 2f, top + h, w * 0.72f, 5.8f)
+                  fill(base)
+                  rrect(x, top, w, h, w / 2f)
+                  fill(sock)
+                  ell(x + w / 2f, top + h, w * 0.72f, 5.8f)
+                  stroke(shade(P.c3, -0.1f), 1f)
+                  X.drawLine(x + w / 2f - 2.3f, top + h + 1f, x + w / 2f - 2.3f, top + h + 4.6f, p)
+                  X.drawLine(x + w / 2f + 2.3f, top + h + 1f, x + w / 2f + 2.3f, top + h + 4.6f, p)
+                  X.restore()
+              }
+
+              private fun stripes(list: Array<FloatArray>) {
+                  stroke(alpha(P.c3, 140), 2.6f)
+                  for (s in list) {
+                      path.reset()
+                      path.moveTo(s[0], s[1])
+                      path.quadTo(s[2], s[3], s[4], s[5])
+                      X.drawPath(path, p)
+                  }
+              }
+
+              private fun eye(ex: Float, ey: Float, b: Float, happy: Boolean, side: Float) {
+                  if (happy) {
+                      stroke(0xFF15151A.toInt(), 3f)
+                      path.reset()
+                      path.moveTo(ex - 8.5f, ey + 2.5f)
+                      path.quadTo(ex, ey - 8f, ex + 8.5f, ey + 2.5f)
+                      X.drawPath(path, p)
+                      return
+                  }
+                  X.save()
+                  X.translate(ex, ey)
+                  X.scale(1f, max(0.12f, 1f - b))
+                  fillEll(0f, 0f, 9.4f, 10.8f, 0xFF14141A.toInt())
+                  fill(P.iris)
+                  p.shader = radial(0f, 1f, 10.5f, shade(P.iris, 0.6f), P.iris, shade(P.iris, -0.5f))
+                  ell(0f, 0f, 8.5f, 9.9f)
+                  p.shader = null
+                  fillEll(0f, 0f, 3f, 6.6f, 0xFF07070A.toInt())
+                  fillEll(-3f, -4.3f, 3.4f, 3.9f, Color.WHITE)
+                  fillEll(3.4f, 4.6f, 1.7f, 1.7f, alpha(Color.WHITE, 235))
+                  fillEll(-5.4f, 1.6f, 1f, 1f, alpha(Color.WHITE, 178))
+                  X.restore()
+                  stroke(0xFF14141A.toInt(), 2.3f)
+                  path.reset()
+                  path.moveTo(ex - 9.6f, ey - 2f + b * 6f)
+                  path.quadTo(ex, ey - 13.6f + b * 10f, ex + 9.6f, ey - 2f + b * 6f)
+                  X.drawPath(path, p)
+                  stroke(0xFF14141A.toInt(), 1.8f)
+                  path.reset()
+                  path.moveTo(ex + side * 9.6f, ey - 2f + b * 6f)
+                  path.lineTo(ex + side * 12f, ey - 3.6f + b * 5f)
+                  X.drawPath(path, p)
+              }
+
+              private fun head(hx: Float, hy: Float, sc: Float, rot: Float, blink: Float, happy: Boolean, open: Boolean) {
+                  X.save()
+                  X.translate(hx, hy)
+                  X.rotate(deg(rot))
+                  X.scale(sc, sc)
+                  val o = ol()
+                  for (s in floatArrayOf(-1f, 1f)) {
+                      path.reset()
+                      path.moveTo(s * 34f, -12f)
+                      path.quadTo(s * 35f, -44f, s * 27f, -50f)
+                      path.quadTo(s * 14f, -45f, s * 4f, -27f)
+                      path.close()
+                      fillPath(P.c, o, 3.4f)
+                      path.reset()
+                      path.moveTo(s * 28f, -17f)
+                      path.quadTo(s * 29f, -36f, s * 26f, -41f)
+                      path.quadTo(s * 18f, -37f, s * 12f, -27f)
+                      path.close()
+                      fill(0xFFF3A6B8.toInt())
+                      X.drawPath(path, p)
+                      path.reset()
+                      path.moveTo(s * 33f, 2f)
+                      path.lineTo(s * 43f, 9f)
+                      path.lineTo(s * 32f, 13f)
+                      path.close()
+                      fillPath(P.c, o, 2.6f)
+                  }
+                  blob(arrayOf(floatArrayOf(0f, 0f, 37f, 30f)), P.c)
+                  fillEll(0f, 15f, 17f, 11f, P.c2)
+                  if (P.st) {
+                      stripes(
+                          arrayOf(
+                              floatArrayOf(-7f, -27f, -6f, -22f, -8f, -17f),
+                              floatArrayOf(0f, -29f, 0f, -22f, 0f, -15f),
+                              floatArrayOf(7f, -27f, 6f, -22f, 8f, -17f),
+                              floatArrayOf(-37f, 2f, -31f, 3f, -28f, 2f),
+                              floatArrayOf(37f, 2f, 31f, 3f, 28f, 2f)
+                          )
+                      )
+                  }
+                  for (s in floatArrayOf(-1f, 1f)) fillEll(s * 25f, 13f, 6.5f, 3.6f, alpha(0xFFFF6E96.toInt(), 128))
+                  eye(-14f, 3f, blink, happy, -1f)
+                  eye(14f, 3f, blink, happy, 1f)
+                  path.reset()
+                  path.moveTo(-3.6f, 12f)
+                  path.quadTo(0f, 10.5f, 3.6f, 12f)
+                  path.quadTo(2.5f, 16f, 0f, 17f)
+                  path.quadTo(-2.5f, 16f, -3.6f, 12f)
+                  path.close()
+                  fillPath(0xFFF08CA2.toInt(), 0xFFB85A72.toInt(), 0.8f)
+                  stroke(0xFF4A2A30.toInt(), 1.5f)
+                  X.drawLine(0f, 17f, 0f, 19f, p)
+                  if (open) {
+                      path.reset()
+                      path.moveTo(-5f, 19.5f)
+                      path.quadTo(0f, 29f, 5f, 19.5f)
+                      path.quadTo(0f, 21.5f, -5f, 19.5f)
+                      path.close()
+                      fill(0xFF8A2A45.toInt())
+                      X.drawPath(path, p)
                   } else {
-                      for (ex in floatArrayOf(-11f, 11f)) {
-                          ell(cv, ex, -2f, 7.2f, 8.2f, 0xFF161616.toInt())
-                          ell(cv, ex, -2f, 6.4f, 7.4f, col[3])
-                          ell(cv, ex, 1.5f, 5.2f, 3.6f, light(col[3]))
-                          ell(cv, ex, -2f, 1.9f, 5.8f, 0xFF0A0A0A.toInt())
-                          ell(cv, ex - 2.2f, -6f, 2.2f, 2.5f, Color.WHITE)
-                          ell(cv, ex + 2.6f, 0.8f, 1.1f, 1.1f, 0xCCFFFFFF.toInt())
-                          stroke(0xFF111111.toInt(), 2.6f)
-                          path.reset()
-                          path.moveTo(ex - 7.6f, -6.2f); path.quadTo(ex, -12.5f, ex + 7.6f, -6.2f)
-                          cv.drawPath(path, p)
+                      path.reset()
+                      path.moveTo(0f, 19f)
+                      path.quadTo(-3f, 23f, -6.5f, 20.5f)
+                      path.moveTo(0f, 19f)
+                      path.quadTo(3f, 23f, 6.5f, 20.5f)
+                      X.drawPath(path, p)
+                  }
+                  stroke(alpha(Color.WHITE, 230), 1f)
+                  for (s in floatArrayOf(-1f, 1f)) {
+                      for (d in arrayOf(floatArrayOf(0f, -3f), floatArrayOf(4f, 1f), floatArrayOf(8f, 5f))) {
+                          val y0 = 16f + d[0] * 0.3f
+                          val y1 = y0 + d[1] * 0.9f - 1f + (if (d[0] != 0f) 0f else -3f)
+                          X.drawLine(s * 21f, y0, s * (44f + d[1]), y1, p)
                       }
                   }
-                  cv.restore()
+                  X.restore()
               }
 
-              private fun stand(cv: Canvas, col: IntArray, phase: Float, walking: Boolean) {
-                  val a1 = if (walking) sin(phase) * 24f else 0f
-                  tail(cv, col, 30f, 80f, 4f, 78f, 0f, 42f, 24f, 30f, sin(phase * 0.5f) * 6f)
-                  leg(cv, 52f, 92f, 11f, 40f, a1, col[2])
-                  leg(cv, 122f, 92f, 11f, 40f, -a1, col[2])
-                  cv.save()
-                  if (walking) cv.translate(0f, -abs(sin(phase)) * 2f)
+              private fun standPose(ph: Float, walking: Boolean, blink: Float, t: Float) {
+                  val a = if (walking) sin(ph) * 0.4f else 0f
+                  val bob = if (walking) -abs(sin(ph)) * 1.8f else 0f
+                  shadow(84f, 147f, 64f)
+                  tail(floatArrayOf(30f, 92f, 4f, 96f, -2f, 54f, 22f, 44f), sin(t * 2f) * 0.08f)
+                                    leg(98f, 100f, 15f, 38f, -a, true)
+                  leg(56f, 100f, 15f, 38f, a, true)
+                  X.save()
+                  X.translate(0f, bob)
                   blob(
-                      cv, col,
-                      floatArrayOf(86f, 80f, 64f, 27f), floatArrayOf(50f, 84f, 30f, 30f),
-                      floatArrayOf(124f, 78f, 26f, 28f), floatArrayOf(140f, 62f, 20f, 24f)
+                      arrayOf(
+                          floatArrayOf(80f, 92f, 50f, 27f),
+                          floatArrayOf(50f, 96f, 25f, 25f),
+                          floatArrayOf(116f, 96f, 21f, 25f)
+                      ), P.c
                   )
-                  ell(cv, 92f, 100f, 38f, 9f, (col[1] and 0xFFFFFF) or 0xCC000000.toInt())
-                  fur(cv, col, 30f, 70f, 44f, 64f, 60f, 58f, 78f, 54f, 96f, 54f, 114f, 58f, 40f, 92f, 70f, 100f, 100f, 102f)
-                  cv.restore()
-                  leg(cv, 40f, 94f, 13f, 38f, -a1, col[0])
-                  leg(cv, 136f, 92f, 12f, 40f, a1, col[0])
-                  head(cv, 156f, 54f, 1f, col, false)
+                  if (P.st) {
+                      stripes(
+                          arrayOf(
+                              floatArrayOf(48f, 72f, 52f, 80f, 48f, 88f),
+                              floatArrayOf(64f, 67f, 68f, 77f, 64f, 85f),
+                              floatArrayOf(82f, 65f, 86f, 75f, 82f, 83f),
+                              floatArrayOf(32f, 90f, 36f, 95f, 32f, 101f)
+                          )
+                      )
+                  }
+                  fill(alpha(P.c2, 217))
+                  ell(82f, 108f, 32f, 8f)
+                  X.restore()
+                  leg(114f, 100f, 15f, 38f, a, false)
+                  leg(38f, 100f, 15f, 38f, -a, false)
+                  X.save()
+                  X.translate(0f, bob * 0.6f)
+                  fillEll(123f, 103f, 11f, 14f, P.c2)
+                  head(150f, 62f, 1f, sin(ph) * 0.02f * (if (walking) 1f else 0f), blink, false, false)
+                  X.restore()
               }
 
-              private fun sit(cv: Canvas, col: IntArray, phase: Float) {
-                  tail(cv, col, 62f, 142f, 14f, 154f, 12f, 104f, 52f, 112f, sin(phase * 0.4f) * 5f)
-                  blob(cv, col, floatArrayOf(86f, 122f, 42f, 28f), floatArrayOf(108f, 98f, 30f, 48f))
-                  leg(cv, 112f, 108f, 12f, 40f, 0f, col[0])
-                  leg(cv, 127f, 108f, 12f, 40f, 0f, col[0])
-                  ell(cv, 120f, 118f, 13f, 24f, (col[1] and 0xFFFFFF) or 0xD9000000.toInt())
-                  fur(cv, col, 70f, 110f, 84f, 104f, 96f, 98f, 70f, 134f, 90f, 138f)
-                  head(cv, 122f, 56f, 1f, col, false)
+              private fun sitPose(blink: Float, t: Float) {
+                  val br = sin(t * 2f) * 0.012f
+                  shadow(98f, 147f, 50f)
+                  tail(floatArrayOf(58f, 140f, 24f, 152f, 16f, 112f, 48f, 114f), sin(t * 1.6f) * 0.1f)
+                  X.save()
+                  X.translate(0f, 144f)
+                  X.scale(1f, 1f + br)
+                  X.translate(0f, -144f)
+                  blob(
+                      arrayOf(
+                          floatArrayOf(80f, 122f, 34f, 22f),
+                          floatArrayOf(100f, 106f, 34f, 36f),
+                          floatArrayOf(114f, 108f, 22f, 30f)
+                      ), P.c
+                  )
+                  if (P.st) {
+                      stripes(
+                          arrayOf(
+                              floatArrayOf(70f, 92f, 74f, 100f, 70f, 108f),
+                              floatArrayOf(86f, 86f, 90f, 94f, 86f, 102f),
+                              floatArrayOf(62f, 120f, 66f, 126f, 62f, 132f)
+                          )
+                      )
+                  }
+                  fillEll(116f, 116f, 14f, 22f, P.c2)
+                  leg(104f, 112f, 14f, 30f, 0f, false)
+                  leg(121f, 112f, 14f, 30f, 0f, false)
+                  X.restore()
+                  head(114f, 58f + br * 40f, 1f, sin(t * 1.2f) * 0.02f, blink, false, false)
               }
 
-              private fun belly(cv: Canvas, col: IntArray, phase: Float) {
-                  tail(cv, col, 132f, 144f, 178f, 152f, 184f, 112f, 154f, 108f, sin(phase) * 4f)
-                  blob(cv, col, floatArrayOf(100f, 100f, 58f, 50f))
-                  cv.save(); cv.rotate(-25f, 46f, 82f); blob(cv, col, floatArrayOf(46f, 82f, 9f, 16f)); cv.restore()
-                  cv.save(); cv.rotate(25f, 154f, 82f); blob(cv, col, floatArrayOf(154f, 82f, 9f, 16f)); cv.restore()
-                  blob(cv, col, floatArrayOf(64f, 148f, 14f, 9f), floatArrayOf(136f, 148f, 14f, 9f))
-                  ell(cv, BELLY_X, BELLY_Y, BELLY_RX, BELLY_RY, col[1])
-                  fur(cv, col, 74f, 92f, 90f, 88f, 106f, 88f, 122f, 92f, 80f, 112f, 100f, 116f, 120f, 112f)
-                  head(cv, 100f, 40f, 0.9f, col, true)
+              private fun pad(x: Float, y: Float) {
+                  fill(0xFFF08CA2.toInt())
+                  ell(x, y + 2f, 3.6f, 3f)
+                  for (d in arrayOf(floatArrayOf(-3.6f, -2.6f), floatArrayOf(0f, -4.4f), floatArrayOf(3.6f, -2.6f))) {
+                      ell(x + d[0], y + d[1], 1.6f, 1.8f)
+                  }
               }
 
-              // pose: 0 стоит/идёт, 1 сидит, 2 на спинке
-              fun draw(cv: Canvas, pose: Int, phase: Float, walking: Boolean, flip: Boolean, col: IntArray) {
+              private fun bellyPose(t: Float, rub: Boolean) {
+                  tail(floatArrayOf(138f, 148f, 184f, 156f, 190f, 116f, 160f, 112f), sin(t * 3f) * 0.12f)
+                  blob(arrayOf(floatArrayOf(56f, 134f, 13f, 17f, 0.6f), floatArrayOf(144f, 134f, 13f, 17f, -0.6f)), P.c)
+                  blob(arrayOf(floatArrayOf(100f, 112f, 50f, 42f)), P.c)
+                  fill(P.c2)
+                  p.shader = RadialGradient(
+                      100f, 108f, 42f, intArrayOf(shade(P.c2, 0.15f), P.c2), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
+                  )
+                  ell(BELLY_X, BELLY_Y, BELLY_RX, BELLY_RY)
+                  p.shader = null
+                  stroke(alpha(shade(P.c3, 0.1f), 128), 1.6f)
+                  val fur = floatArrayOf(
+                      80f, 104f, 84f, 110f, 92f, 100f, 96f, 106f, 108f, 100f, 112f, 106f, 120f, 104f, 124f, 110f,
+                      84f, 126f, 88f, 132f, 100f, 130f, 104f, 136f, 116f, 126f, 120f, 132f
+                  )
+                  var i = 0
+                  while (i + 3 < fur.size) {
+                      X.drawLine(fur[i], fur[i + 1], fur[i + 2], fur[i + 3], p)
+                      i += 4
+                  }
+                  val w = sin(t * 5f) * (if (rub) 0.12f else 0.03f)
+                  X.save()
+                  X.rotate(deg(w), 62f, 92f)
+                  blob(arrayOf(floatArrayOf(62f, 90f, 10f, 16f, -0.5f)), P.c)
+                  pad(60f, 92f)
+                  X.restore()
+                  X.save()
+                  X.rotate(deg(-w), 138f, 92f)
+                  blob(arrayOf(floatArrayOf(138f, 90f, 10f, 16f, 0.5f)), P.c)
+                  pad(140f, 92f)
+                  X.restore()
+                  head(100f, 52f, 0.8f, sin(t * 2f) * 0.03f, 0f, true, rub)
+              }
+
+              // pose: 0 идёт/стоит, 1 сидит, 2 на спинке
+              fun draw(cv: Canvas, pose: Int, ph: Float, walking: Boolean, flip: Boolean, blink: Float, t: Float, rub: Boolean) {
+                  X = cv
                   cv.save()
                   if (flip && pose != 2) {
                       cv.translate(200f, 0f)
                       cv.scale(-1f, 1f)
                   }
                   when (pose) {
-                      0 -> stand(cv, col, phase, walking)
-                      1 -> sit(cv, col, phase)
-                      else -> belly(cv, col, phase)
+                      0 -> standPose(ph, walking, blink, t)
+                      1 -> sitPose(blink, t)
+                      else -> bellyPose(t, rub)
                   }
                   cv.restore()
               }
           }
 
-          // Маленькое окно с гуляющей кошкой.
-          class CatView(ctx: Context, private val col: IntArray) : View(ctx) {
+          // Маленькое окно с гуляющим котом.
+          class CatView(ctx: Context) : View(ctx) {
               var pose = 0
               var walking = false
               var phase = 0f
               var flip = false
+              var blink = 0f
+              var time = 0f
 
               override fun onDraw(c: Canvas) {
                   val s = width / 200f
                   c.scale(s, s)
-                  CatArt.draw(c, pose, phase, walking, flip, col)
+                  CatArt.draw(c, pose, phase, walking, flip, blink, time, false)
               }
           }
 
           // Полноэкранный режим «пузико».
           class BellyView(
               ctx: Context,
-              private val col: IntArray,
               private val sx: Float,
               private val sy: Float,
               private val sw: Float
@@ -464,6 +647,8 @@ jobs:
               var onRub: () -> Unit = {}
               var onRemove: () -> Unit = {}
               var onColor: (Int) -> Unit = {}
+              var onSize: () -> Unit = {}
+              var sizeName: String = "обычный"
 
               private class Heart(val x: Float, val y: Float, val born: Long)
 
@@ -479,10 +664,12 @@ jobs:
               private var bry = 1f
               private var lastX = 0f
               private var lastY = 0f
+              private var lastRubT = 0L
               private val panelRect = RectF()
-                            private val btnRect = RectF()
+              private val sizeRect = RectF()
+              private val btnRect = RectF()
 
-              private fun swatchX(i: Int): Float = width / 2f + (i - 2) * 52f * d
+              private fun swatchX(i: Int): Float = width / 2f + (i - 2.5f) * 46f * d
 
               override fun onDraw(c: Canvas) {
                   val now = SystemClock.uptimeMillis()
@@ -490,14 +677,14 @@ jobs:
                   val e = 1f - (1f - t).pow(3)
                   c.drawColor(Color.argb((150 * e).toInt(), 40, 10, 60))
 
-                  val w = sw + (width * 0.88f - sw) * e
+                  val w = sw + (width * 0.9f - sw) * e
                   val cx = (sx + sw / 2) + (width / 2f - (sx + sw / 2)) * e
                   val cy = (sy + sw * 0.4f) + (height / 2f - (sy + sw * 0.4f)) * e
                   val k = w / 200f
                   c.save()
                   c.translate(cx - w / 2, cy - w * 0.4f)
                   c.scale(k, k)
-                  CatArt.draw(c, 2, now / 400f, false, false, col)
+                  CatArt.draw(c, 2, 0f, false, false, 0f, now / 1000f, now - lastRubT < 350)
                   c.restore()
                   bx = cx - w / 2 + CatArt.BELLY_X * k
                   by = cy - w * 0.4f + CatArt.BELLY_Y * k
@@ -506,6 +693,7 @@ jobs:
                   ready = t > 0.9f
 
                   // крестик справа сверху
+                  p.shader = null
                   p.style = Paint.Style.FILL
                   p.color = Color.WHITE
                   c.drawCircle(width - 44 * d, 64 * d, 24 * d, p)
@@ -530,29 +718,45 @@ jobs:
                   c.drawText("\uD83D\uDC3E", width / 2f, gy + 10 * d, p)
 
                   if (panel) {
-                      panelRect.set(width / 2f - 150 * d, gy - 28 * d - 164 * d, width / 2f + 150 * d, gy - 28 * d - 12 * d)
-                      p.color = 0xF2FFFFFF.toInt()
+                      panelRect.set(width / 2f - 150 * d, gy - 40 * d - 214 * d, width / 2f + 150 * d, gy - 40 * d)
+                      p.style = Paint.Style.FILL
+                      p.color = 0xF5FFFFFF.toInt()
                       c.drawRoundRect(panelRect, 20 * d, 20 * d, p)
-                      for (i in CatArt.PALETTE.indices) {
-                          p.color = CatArt.PALETTE[i][0]
-                          c.drawCircle(swatchX(i), panelRect.top + 46 * d, 20 * d, p)
+                      for (i in CatArt.COATS.indices) {
+                          val sxx = swatchX(i)
+                          val syy = panelRect.top + 42 * d
+                          p.style = Paint.Style.FILL
+                          p.color = CatArt.COATS[i].c
+                          c.drawCircle(sxx, syy, 18 * d, p)
                           p.style = Paint.Style.STROKE
                           p.strokeWidth = 2 * d
                           p.color = 0xFFCCCCCC.toInt()
-                          c.drawCircle(swatchX(i), panelRect.top + 46 * d, 20 * d, p)
-                          p.style = Paint.Style.FILL
+                          c.drawCircle(sxx, syy, 18 * d, p)
+                          if (CatArt.COATS[i] === CatArt.P) {
+                              p.strokeWidth = 3 * d
+                              p.color = 0xFFFF5FA8.toInt()
+                              c.drawCircle(sxx, syy, 22 * d, p)
+                          }
                       }
-                      btnRect.set(panelRect.left + 16 * d, panelRect.top + 86 * d, panelRect.right - 16 * d, panelRect.bottom - 16 * d)
+                      p.style = Paint.Style.FILL
+                      sizeRect.set(panelRect.left + 16 * d, panelRect.top + 82 * d, panelRect.right - 16 * d, panelRect.top + 132 * d)
+                      p.color = 0xFFEDE7F6.toInt()
+                                            c.drawRoundRect(sizeRect, 14 * d, 14 * d, p)
+                      p.color = 0xFF2A2140.toInt()
+                      p.textSize = 19 * d
+                      c.drawText("размер: $sizeName", sizeRect.centerX(), sizeRect.centerY() + 7 * d, p)
+                      btnRect.set(panelRect.left + 16 * d, panelRect.top + 146 * d, panelRect.right - 16 * d, panelRect.top + 196 * d)
                       p.color = 0xFFFF5FA8.toInt()
                       c.drawRoundRect(btnRect, 14 * d, 14 * d, p)
                       p.color = Color.WHITE
-                      p.textSize = 20 * d
                       c.drawText("убрать кошку", btnRect.centerX(), btnRect.centerY() + 7 * d, p)
                   }
 
                   // сердечки
                   val it = hearts.iterator()
+                  p.style = Paint.Style.FILL
                   p.textSize = 24 * d
+                  p.textAlign = Paint.Align.CENTER
                   while (it.hasNext()) {
                       val h = it.next()
                       val age = (now - h.born) / 1000f
@@ -563,7 +767,7 @@ jobs:
                           c.drawText("\u2665", h.x, h.y - age * 90 * d, p)
                       }
                   }
-                  if (t < 1f || hearts.isNotEmpty()) postInvalidateOnAnimation()
+                  postInvalidateOnAnimation()
               }
 
               private fun inBelly(x: Float, y: Float): Boolean {
@@ -584,11 +788,11 @@ jobs:
                           if (ready && !panel && inBelly(x, y) && hypot(x - lastX, y - lastY) > 2 * d) {
                               lastX = x
                               lastY = y
+                              lastRubT = SystemClock.uptimeMillis()
                               onRub()
                               if (Math.random() < 0.15) {
                                   hearts.add(Heart(x + (Math.random() * 40 - 20).toFloat() * d, y - 20 * d, SystemClock.uptimeMillis()))
                               }
-                              invalidate()
                           }
                       }
                       MotionEvent.ACTION_UP -> {
@@ -597,21 +801,21 @@ jobs:
                               onExit()
                           } else if (hypot(x - width / 2f, y - gy) < 34 * d) {
                               panel = !panel
-                              invalidate()
                           } else if (panel) {
                               var hit = false
-                              for (i in CatArt.PALETTE.indices) {
-                                  if (hypot(x - swatchX(i), y - (panelRect.top + 46 * d)) < 26 * d) {
+                              for (i in CatArt.COATS.indices) {
+                                  if (hypot(x - swatchX(i), y - (panelRect.top + 42 * d)) < 24 * d) {
                                       onColor(i)
                                       hit = true
                                   }
                               }
-                              if (!hit && btnRect.contains(x, y)) {
+                              if (!hit && sizeRect.contains(x, y)) {
+                                  onSize()
+                              } else if (!hit && btnRect.contains(x, y)) {
                                   onRemove()
                               } else if (!hit && !panelRect.contains(x, y)) {
                                   panel = false
                               }
-                              invalidate()
                           }
                       }
                   }
@@ -659,7 +863,11 @@ jobs:
               private lateinit var catView: CatView
               private lateinit var lp: WindowManager.LayoutParams
               private var belly: BellyView? = null
-              private val col = IntArray(4)
+              private val sizeMul = floatArrayOf(1f, 1.5f, 2.1f)
+              private val sizeNames = arrayOf("обычный", "крупный", "огромный")
+              private var sizeIdx = 0
+              private var blinkT = 2.5f
+              private var blinkA = 0f
               private var density = 1f
               private var catW = 300
               private var catH = 240
@@ -724,12 +932,15 @@ jobs:
                   ready = true
                   wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
                   density = resources.displayMetrics.density
-                  catW = (120 * density).toInt()
-                  catH = (96 * density).toInt()
-                                    val idx = getSharedPreferences("menucat", Context.MODE_PRIVATE).getInt("c", 2)
-                  System.arraycopy(CatArt.PALETTE[if (idx in CatArt.PALETTE.indices) idx else 2], 0, col, 0, 4)
+                  val prefs = getSharedPreferences("menucat", Context.MODE_PRIVATE)
+                  val idx = prefs.getInt("c", 2)
+                  CatArt.P = CatArt.COATS[if (idx in CatArt.COATS.indices) idx else 2]
+                  val sz = prefs.getInt("s", 0)
+                  sizeIdx = if (sz in sizeMul.indices) sz else 0
+                  catW = (150 * density * sizeMul[sizeIdx]).toInt()
+                  catH = (catW * 0.8f).toInt()
 
-                  catView = CatView(this, col)
+                  catView = CatView(this)
                   lp = WindowManager.LayoutParams(
                       catW, catH,
                       WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -772,7 +983,7 @@ jobs:
                                   x = (ev.rawX - offX).coerceIn(0f, maxOf(0f, screenW() - catW))
                                   y = (ev.rawY - offY).coerceIn(0f, maxOf(0f, screenH() - catH))
                               }
-                          }
+                                                        }
                           MotionEvent.ACTION_UP -> {
                               touching = false
                               if (dragging) {
@@ -835,6 +1046,8 @@ jobs:
                   if (purring && now - lastRub > 350) stopPurr()
                   if (mode == 2) return
                   catView.phase += dt * if (mode == 0) 8f else 3f
+                  catView.time += dt
+                  catView.blink = blinkAmt(dt)
                   var walking = false
                   if (mode == 0 && !touching) {
                       if (idle > 0f) {
@@ -895,7 +1108,9 @@ jobs:
                   mode = 2
                   catView.walking = false
                   catView.visibility = android.view.View.INVISIBLE
-                  val b = BellyView(this, col, x, y, catW.toFloat())
+                  val b = BellyView(this, x, y, catW.toFloat())
+                  b.sizeName = sizeNames[sizeIdx]
+                  b.onSize = { cycleSize() }
                   b.onExit = { exitBelly() }
                   b.onRub = { rub() }
                   b.onRemove = { stopSelf() }
@@ -931,9 +1146,40 @@ jobs:
 
               private fun setColor(i: Int) {
                   getSharedPreferences("menucat", Context.MODE_PRIVATE).edit().putInt("c", i).apply()
-                  System.arraycopy(CatArt.PALETTE[i], 0, col, 0, 4)
+                  CatArt.P = CatArt.COATS[i]
                   catView.invalidate()
                   belly?.invalidate()
+              }
+
+              private fun blinkAmt(dt: Float): Float {
+                  blinkT -= dt
+                  if (blinkT < 0f) {
+                      blinkA = 0.001f
+                      blinkT = 2f + (Math.random() * 3.5).toFloat()
+                  }
+                  if (blinkA > 0f) {
+                      blinkA += dt * 7f
+                      if (blinkA >= 2f) blinkA = 0f
+                  }
+                  return if (blinkA > 0f) (if (blinkA < 1f) blinkA else 2f - blinkA) else 0f
+              }
+
+              private fun cycleSize() {
+                  sizeIdx = (sizeIdx + 1) % sizeMul.size
+                  getSharedPreferences("menucat", Context.MODE_PRIVATE).edit().putInt("s", sizeIdx).apply()
+                  catW = (150 * density * sizeMul[sizeIdx]).toInt()
+                  catH = (catW * 0.8f).toInt()
+                  lp.width = catW
+                  lp.height = catH
+                  x = x.coerceIn(0f, maxOf(0f, screenW() - catW))
+                  y = y.coerceIn(0f, maxOf(0f, screenH() - catH))
+                  lp.x = x.toInt()
+                  lp.y = y.toInt()
+                  try {
+                      wm.updateViewLayout(catView, lp)
+                  } catch (e: Exception) {
+                  }
+                  belly?.sizeName = sizeNames[sizeIdx]
               }
 
               private fun rub() {
@@ -985,7 +1231,7 @@ jobs:
                       }
                       val at = AudioTrack.Builder()
                           .setAudioAttributes(
-                                                        AudioAttributes.Builder()
+                              AudioAttributes.Builder()
                                   .setUsage(AudioAttributes.USAGE_MEDIA)
                                   .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                                   .build()
@@ -1001,7 +1247,7 @@ jobs:
                           .setTransferMode(AudioTrack.MODE_STATIC)
                           .build()
                       at.write(s, 0, n)
-                      at.setLoopPoints(0, n, -1)
+                                            at.setLoopPoints(0, n, -1)
                       return at
                   } catch (e: Exception) {
                       return null

@@ -309,7 +309,7 @@ jobs:
                   leg(cv, 127f, 108f, 12f, 40f, 0f, col[0])
                   ell(cv, 120f, 118f, 13f, 24f, (col[1] and 0xFFFFFF) or 0xD9000000.toInt())
                   fur(cv, col, 70f, 110f, 84f, 104f, 96f, 98f, 70f, 134f, 90f, 138f)
-                  head(cv, 122f, 56f, 1f, col, false)
+                                    head(cv, 122f, 56f, 1f, col, false)
               }
 
               private fun belly(cv: Canvas, col: IntArray, phase: Float) {
@@ -460,4 +460,474 @@ jobs:
                       if (age > 1f) {
                           it.remove()
                       } else {
-                          p.color = Color
+                          p.color = Color.argb((255 * (1f - age)).toInt(), 255, 79, 139)
+                          c.drawText("\u2665", h.x, h.y - age * 90 * d, p)
+                      }
+                  }
+                  if (t < 1f || hearts.isNotEmpty()) postInvalidateOnAnimation()
+              }
+
+              private fun inBelly(x: Float, y: Float): Boolean {
+                  val u = (x - bx) / brx
+                  val v = (y - by) / bry
+                  return u * u + v * v <= 1f
+              }
+
+              override fun onTouchEvent(ev: MotionEvent): Boolean {
+                  val x = ev.x
+                  val y = ev.y
+                  when (ev.actionMasked) {
+                      MotionEvent.ACTION_DOWN -> {
+                          lastX = x
+                          lastY = y
+                      }
+                      MotionEvent.ACTION_MOVE -> {
+                          if (ready && !panel && inBelly(x, y) && hypot(x - lastX, y - lastY) > 2 * d) {
+                              lastX = x
+                              lastY = y
+                              onRub()
+                              if (Math.random() < 0.15) {
+                                  hearts.add(Heart(x + (Math.random() * 40 - 20).toFloat() * d, y - 20 * d, SystemClock.uptimeMillis()))
+                              }
+                              invalidate()
+                          }
+                      }
+                      MotionEvent.ACTION_UP -> {
+                          val gy = height - 70 * d
+                          if (hypot(x - (width - 44 * d), y - 64 * d) < 32 * d) {
+                              onExit()
+                          } else if (hypot(x - width / 2f, y - gy) < 34 * d) {
+                              panel = !panel
+                              invalidate()
+                          } else if (panel) {
+                              var hit = false
+                              for (i in CatArt.PALETTE.indices) {
+                                  if (hypot(x - swatchX(i), y - (panelRect.top + 46 * d)) < 26 * d) {
+                                      onColor(i)
+                                      hit = true
+                                  }
+                              }
+                              if (!hit && btnRect.contains(x, y)) {
+                                  onRemove()
+                              } else if (!hit && !panelRect.contains(x, y)) {
+                                  panel = false
+                              }
+                              invalidate()
+                          }
+                      }
+                  }
+                  return true
+              }
+          }
+          EOF
+          mkdir -p app/src/main/java/com/menucat/app
+          cat > app/src/main/java/com/menucat/app/CatService.kt <<'EOF'
+          package com.menucat.app
+
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.PendingIntent
+          import android.app.Service
+          import android.content.Context
+          import android.content.Intent
+          import android.graphics.PixelFormat
+          import android.graphics.drawable.Icon
+          import android.media.AudioAttributes
+          import android.media.AudioFormat
+          import android.media.AudioTrack
+          import android.os.Handler
+          import android.os.IBinder
+          import android.os.Looper
+          import android.os.SystemClock
+          import android.os.VibrationEffect
+          import android.os.Vibrator
+          import android.view.Gravity
+          import android.view.MotionEvent
+          import android.view.WindowManager
+          import kotlin.math.PI
+          import kotlin.math.hypot
+          import kotlin.math.min
+          import kotlin.math.sin
+
+          class CatService : Service() {
+              companion object {
+                  const val ACTION_STOP = "com.menucat.app.STOP"
+              }
+
+              private val h = Handler(Looper.getMainLooper())
+              private lateinit var wm: WindowManager
+              private lateinit var catView: CatView
+              private lateinit var lp: WindowManager.LayoutParams
+              private var belly: BellyView? = null
+              private val col = IntArray(3)
+              private var density = 1f
+              private var catW = 300
+              private var catH = 240
+
+              // 0 идёт, 1 сидит, 2 пузико
+              private var mode = 0
+              private var x = 100f
+              private var y = 400f
+              private var tx = 100f
+              private var ty = 400f
+              private var idle = 1f
+              private var dir = 1
+              private var last = 0L
+              private var touching = false
+              private var pending = false
+              private var downX = 0f
+              private var downY = 0f
+              private var ready = false
+
+              private var track: AudioTrack? = null
+              private var purring = false
+              private var lastRub = 0L
+              private var lastVib = 0L
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  if (intent?.action == ACTION_STOP) {
+                      stopSelf()
+                      return START_NOT_STICKY
+                  }
+                  startFg()
+                  if (!ready) setup()
+                  return START_NOT_STICKY
+              }
+
+              private fun startFg() {
+                  val ch = "menucat"
+                  val nm = getSystemService(NotificationManager::class.java)
+                  nm.createNotificationChannel(NotificationChannel(ch, "MenuCat", NotificationManager.IMPORTANCE_MIN))
+                  val stop = PendingIntent.getService(
+                      this, 0, Intent(this, CatService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
+                  )
+                  val n = Notification.Builder(this, ch)
+                      .setSmallIcon(android.R.drawable.ic_menu_info_details)
+                      .setContentTitle("MenuCat")
+                      .setContentText("Кошка гуляет по экрану")
+                      .addAction(
+                          Notification.Action.Builder(
+                              Icon.createWithResource(this, android.R.drawable.ic_delete), "Убрать кошку", stop
+                          ).build()
+                      )
+                      .setOngoing(true)
+                      .build()
+                  startForeground(1, n)
+              }
+
+              private fun setup() {
+                  ready = true
+                                    wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                  density = resources.displayMetrics.density
+                  catW = (120 * density).toInt()
+                  catH = (96 * density).toInt()
+                  val idx = getSharedPreferences("menucat", Context.MODE_PRIVATE).getInt("c", 2)
+                  System.arraycopy(CatArt.PALETTE[if (idx in CatArt.PALETTE.indices) idx else 2], 0, col, 0, 3)
+
+                  catView = CatView(this, col)
+                  lp = WindowManager.LayoutParams(
+                      catW, catH,
+                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                          WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                          WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  lp.gravity = Gravity.TOP or Gravity.START
+                  x = 40f * density
+                  y = screenH() / 2f
+                  lp.x = x.toInt()
+                  lp.y = y.toInt()
+                  wm.addView(catView, lp)
+                  pick()
+
+                  val longPress = Runnable {
+                      pending = false
+                      enterBelly()
+                  }
+                  catView.setOnTouchListener { _, ev ->
+                      when (ev.actionMasked) {
+                          MotionEvent.ACTION_DOWN -> {
+                              downX = ev.rawX
+                              downY = ev.rawY
+                              pending = true
+                              touching = true
+                              h.postDelayed(longPress, 550)
+                          }
+                          MotionEvent.ACTION_MOVE -> {
+                              if (pending && hypot(ev.rawX - downX, ev.rawY - downY) > 24 * density) {
+                                  pending = false
+                                  h.removeCallbacks(longPress)
+                              }
+                          }
+                          MotionEvent.ACTION_UP -> {
+                              touching = false
+                              if (pending) {
+                                  pending = false
+                                  h.removeCallbacks(longPress)
+                                  toggleSit()
+                              }
+                          }
+                          MotionEvent.ACTION_CANCEL -> {
+                              touching = false
+                              pending = false
+                              h.removeCallbacks(longPress)
+                          }
+                      }
+                      true
+                  }
+
+                  last = SystemClock.uptimeMillis()
+                  h.post(object : Runnable {
+                      override fun run() {
+                          val now = SystemClock.uptimeMillis()
+                          val dt = min(0.05f, (now - last) / 1000f)
+                          last = now
+                          step(dt, now)
+                          h.postDelayed(this, 16)
+                      }
+                  })
+              }
+
+              private fun screenW(): Float = resources.displayMetrics.widthPixels.toFloat()
+              private fun screenH(): Float = resources.displayMetrics.heightPixels.toFloat()
+
+              private fun pick() {
+                  val w = screenW() - catW
+                  val hh = screenH() - catH
+                  val r = Math.random()
+                  if (r < 0.4) {
+                      tx = if (Math.random() < 0.5) 0f else w
+                      ty = if (Math.random() < 0.5) 0f else hh
+                  } else if (r < 0.7) {
+                      if (Math.random() < 0.5) {
+                          tx = (Math.random() * w).toFloat()
+                          ty = if (Math.random() < 0.5) 0f else hh
+                      } else {
+                          tx = if (Math.random() < 0.5) 0f else w
+                          ty = (Math.random() * hh).toFloat()
+                      }
+                  } else {
+                      tx = (Math.random() * w).toFloat()
+                      ty = (Math.random() * hh).toFloat()
+                  }
+              }
+
+              private fun step(dt: Float, now: Long) {
+                  if (purring && now - lastRub > 350) stopPurr()
+                  if (mode == 2) return
+                  catView.phase += dt * if (mode == 0) 8f else 3f
+                  var walking = false
+                  if (mode == 0 && !touching) {
+                      if (idle > 0f) {
+                          idle -= dt
+                      } else {
+                          val dx = tx - x
+                          val dy = ty - y
+                          val d = hypot(dx, dy)
+                          if (d < 4f) {
+                              idle = 1f + (Math.random() * 2.5).toFloat()
+                              pick()
+                          } else {
+                              val v = 70f * density * dt
+                              x += dx / d * v
+                              y += dy / d * v
+                              if (Math.abs(dx) > 2f) dir = if (dx > 0) 1 else -1
+                              walking = true
+                          }
+                      }
+                  }
+                  catView.walking = walking
+                  catView.flip = dir < 0
+                  val ix = x.toInt()
+                  val iy = y.toInt()
+                  if (ix != lp.x || iy != lp.y) {
+                      lp.x = ix
+                      lp.y = iy
+                      try {
+                          wm.updateViewLayout(catView, lp)
+                      } catch (e: Exception) {
+                      }
+                  }
+                  catView.invalidate()
+              }
+
+              private fun toggleSit() {
+                  if (mode == 0) {
+                      mode = 1
+                      catView.pose = 1
+                      catView.walking = false
+                  } else if (mode == 1) {
+                      mode = 0
+                      catView.pose = 0
+                      idle = 0.3f
+                  }
+              }
+
+              private fun vibrate(ms: Long) {
+                  try {
+                      val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                      v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+                  } catch (e: Exception) {
+                  }
+              }
+
+              private fun enterBelly() {
+                  if (mode == 2) return
+                  mode = 2
+                  catView.walking = false
+                  catView.visibility = android.view.View.INVISIBLE
+                  val b = BellyView(this, col, x, y, catW.toFloat())
+                  b.onExit = { exitBelly() }
+                  b.onRub = { rub() }
+                  b.onRemove = { stopSelf() }
+                  b.onColor = { i -> setColor(i) }
+                  val blp = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                          WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  wm.addView(b, blp)
+                  belly = b
+                  vibrate(25)
+              }
+
+              private fun exitBelly() {
+                  stopPurr()
+                  belly?.let {
+                      try {
+                          wm.removeView(it)
+                      } catch (e: Exception) {
+                      }
+                  }
+                  belly = null
+                  catView.visibility = android.view.View.VISIBLE
+                  catView.pose = 0
+                  mode = 0
+                  idle = 1f
+              }
+
+              private fun setColor(i: Int) {
+                  getSharedPreferences("menucat", Context.MODE_PRIVATE).edit().putInt("c", i).apply()
+                  System.arraycopy(CatArt.PALETTE[i], 0, col, 0, 3)
+                  catView.invalidate()
+                  belly?.invalidate()
+              }
+
+              private fun rub() {
+                  val now = SystemClock.uptimeMillis()
+                  lastRub = now
+                  startPurr()
+                  if (now - lastVib > 110) {
+                      lastVib = now
+                      vibrate(35)
+                  }
+              }
+
+              private fun startPurr() {
+                  if (track == null) track = buildTrack()
+                  if (!purring) {
+                      try {
+                          track?.play()
+                          purring = true
+                      } catch (e: Exception) {
+                      }
+                  }
+              }
+
+              private fun stopPurr() {
+                  if (purring) {
+                      try {
+                          track?.pause()
+                      } catch (e: Exception) {
+                      }
+                      purring = false
+                  }
+              }
+
+              // Мурлыканье синтезируем: шум, который "пульсирует" 25 раз в секунду, плюс низкий гул.
+              private fun buildTrack(): AudioTrack? {
+                  try {
+                      val rate = 22050
+                      val n = rate * 2
+                      val s = ShortArray(n)
+                      val rnd = java.util.Random(7)
+                      var lastV = 0.0
+                      for (i in 0 until n) {
+                          val w = rnd.nextDouble() * 2 - 1
+                          lastV = (lastV + 0.04 * w) / 1.04
+                          val env = 0.55 + 0.45 * sin(2 * PI * 25 * i / rate)
+                          val low = 0.25 * sin(2 * PI * 80 * i / rate)
+                          val v = (lastV * 5 + low) * env * 0.6
+                          s[i] = (v * 32000).toInt().coerceIn(-32000, 32000).toShort()
+                      }
+                      val at = AudioTrack.Builder()
+                          .setAudioAttributes(
+                              AudioAttributes.Builder()
+                                  .setUsage(AudioAttributes.USAGE_MEDIA)
+                                  .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                  .build()
+                          )
+                          .setAudioFormat(
+                              AudioFormat.Builder()
+                                  .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                  .setSampleRate(rate)
+                                  .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                  .build()
+                          )
+                          .setBufferSizeInBytes(n * 2)
+                          .setTransferMode(AudioTrack.MODE_STATIC)
+                          .build()
+                      at.write(s, 0, n)
+                      at.setLoopPoints(0, n, -1)
+                      return at
+                  } catch (e: Exception) {
+                      return null
+                  }
+              }
+
+              override fun onDestroy() {
+                  h.removeCallbacksAndMessages(null)
+                  stopPurr()
+                  try {
+                      track?.release()
+                  } catch (e: Exception) {
+                  }
+                  if (ready) {
+                      belly?.let {
+                          try {
+                              wm.removeView(it)
+                          } catch (e: Exception) {
+                          }
+                      }
+                      try {
+                          wm.removeView(catView)
+                      } catch (e: Exception) {
+                      }
+                  }
+                  super.onDestroy()
+              }
+          }
+          EOF
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: "8.5"
+      - name: Build
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MenuCat-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: MenuCat ${{ github.run_number }}
+          files: app/build/outputs/apk/debug/app-debug.apk
+          
